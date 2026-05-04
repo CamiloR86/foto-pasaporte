@@ -1,0 +1,49 @@
+# Entornos virtuales
+venv/
+env/
+.env/
+.venv/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+.Python
+
+# Distribución y empaquetado
+build/
+dist/
+*.egg-info/
+*.egg
+wheels/
+
+# Variables de entorno
+.env
+.env.local
+
+# Editores e IDEs
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# Sistema operativo
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Logs de impresión (datos operativos locales, no van al repo)
+logs/*.log
+logs/*.csv
+
+# Fotos guardadas (datos de clientes, no van al repo)
+saved_photos/
+
+# Modelos de rembg descargados automáticamente en primer uso
+*.onnx
+
+# Archivos temporales
+*.tmp
+temp/
