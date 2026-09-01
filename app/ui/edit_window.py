@@ -3,6 +3,7 @@
 import customtkinter as ctk
 from PIL import Image, ImageTk
 from tkinter import messagebox
+import threading
 from app.core.image_processor import ImageProcessor
 from app.core.sheet_builder import construir_hoja
 from app.core.printer import (
@@ -238,7 +239,7 @@ class EditWindow:
         botones_frame = ctk.CTkFrame(scroll_frame)
         botones_frame.pack(fill="x", padx=10, pady=(20, 10))
         
-        print_btn = ctk.CTkButton(
+        self.print_btn = ctk.CTkButton(
             botones_frame,
             text="🖨️ PRINT",
             command=self._imprimir,
@@ -247,7 +248,7 @@ class EditWindow:
             font=("Arial", 12, "bold"),
             height=40
         )
-        print_btn.pack(fill="x", pady=5)
+        self.print_btn.pack(fill="x", pady=5)
         
         self.save_btn = ctk.CTkButton(
             botones_frame,
@@ -270,6 +271,25 @@ class EditWindow:
             font=("Arial", 12)
         )
         cancel_btn.pack(fill="x", pady=5)
+        
+        # Barra de progreso para impresión (inicialmente oculta)
+        self.progress_frame = ctk.CTkFrame(botones_frame)
+        self.progress_frame.pack(fill="x", pady=5)
+        
+        self.progress_label_print = ctk.CTkLabel(
+            self.progress_frame,
+            text="Imprimiendo...",
+            font=("Arial", 10)
+        )
+        self.progress_label_print.pack(pady=3)
+        
+        self.progress_bar_print = ctk.CTkProgressBar(
+            self.progress_frame,
+            mode="indeterminate"
+        )
+        self.progress_bar_print.pack(fill="x", pady=3)
+        
+        self.progress_frame.pack_forget()
     
     def _actualizar_preview(self) -> None:
         """Actualiza la vista previa de la imagen"""
@@ -325,7 +345,24 @@ class EditWindow:
         self._actualizar_preview()
     
     def _imprimir(self) -> None:
-        """Imprime la hoja"""
+        """Imprime la hoja (en thread separado)"""
+        # Deshabilitar botones
+        self.print_btn.configure(state="disabled")
+        self.save_btn.configure(state="disabled")
+        
+        # Mostrar progreso
+        self.progress_frame.pack(fill="x", pady=5)
+        self.progress_bar_print.start()
+        
+        # Procesar en thread separado
+        thread = threading.Thread(
+            target=self._imprimir_background,
+            daemon=True
+        )
+        thread.start()
+    
+    def _imprimir_background(self) -> None:
+        """Imprime en background sin congelar UI"""
         try:
             # Obtener imagen editada
             imagen_editada = self.processor.get_imagen()
@@ -335,15 +372,45 @@ class EditWindow:
             impresora = self.impresora_var.get()
             exitosa, mensaje = imprimir_hoja(hoja, impresora, archivo_nombre="foto_editada.jpg")
             
+            # Mostrar resultado en thread principal
             if exitosa:
-                messagebox.showinfo("Éxito", mensaje)
-                self.impresion_exitosa = True
-                self.save_btn.configure(state="normal")
+                self.ventana.after(
+                    0,
+                    lambda: self._impresion_exitosa(mensaje)
+                )
             else:
-                messagebox.showerror("Error de Impresión", mensaje)
+                self.ventana.after(
+                    0,
+                    lambda: self._impresion_fallida(mensaje)
+                )
         
         except Exception as e:
-            messagebox.showerror("Error", f"Error al imprimir: {str(e)}")
+            self.ventana.after(
+                0,
+                lambda: self._impresion_fallida(f"Error: {str(e)}")
+            )
+        
+        finally:
+            # Ocultar progreso en thread principal
+            self.ventana.after(0, self._ocultar_progreso_print)
+    
+    def _impresion_exitosa(self, mensaje: str) -> None:
+        """Maneja impresión exitosa"""
+        messagebox.showinfo("Éxito", mensaje)
+        self.impresion_exitosa = True
+        self.save_btn.configure(state="normal")
+    
+    def _impresion_fallida(self, mensaje: str) -> None:
+        """Maneja fallo de impresión"""
+        messagebox.showerror("Error de Impresión", mensaje)
+    
+    def _ocultar_progreso_print(self) -> None:
+        """Oculta barra de progreso de impresión"""
+        self.progress_bar_print.stop()
+        self.progress_frame.pack_forget()
+        self.print_btn.configure(state="normal")
+        if not self.impresion_exitosa:
+            self.save_btn.configure(state="disabled")
     
     def _guardar(self) -> None:
         """Guarda la foto editada"""

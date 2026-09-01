@@ -3,6 +3,8 @@
 import customtkinter as ctk
 from pathlib import Path
 from PIL import Image, ImageTk
+import threading
+from tkinter import filedialog, messagebox
 from app.ui.edit_window import EditWindow
 from app.core.background_remover import remover_fondo
 from app.utils.config_loader import cargar_config
@@ -48,7 +50,7 @@ class MainWindow:
         button_frame = ctk.CTkFrame(main_frame)
         button_frame.pack(fill="x", pady=10)
         
-        nuevo_btn = ctk.CTkButton(
+        self.nuevo_btn = ctk.CTkButton(
             button_frame,
             text="📷 New Photo",
             command=self._cargar_nueva_foto,
@@ -56,7 +58,7 @@ class MainWindow:
             hover_color="#45a049",
             font=("Arial", 14, "bold")
         )
-        nuevo_btn.pack(side="left", padx=5)
+        self.nuevo_btn.pack(side="left", padx=5)
         
         actualizar_btn = ctk.CTkButton(
             button_frame,
@@ -65,6 +67,26 @@ class MainWindow:
             font=("Arial", 12)
         )
         actualizar_btn.pack(side="left", padx=5)
+        
+        # Frame para barra de progreso (inicialmente oculto)
+        self.progress_frame = ctk.CTkFrame(main_frame)
+        self.progress_frame.pack(fill="x", pady=5)
+        
+        self.progress_label = ctk.CTkLabel(
+            self.progress_frame,
+            text="Procesando foto... (Primera vez: ~10 seg)",
+            font=("Arial", 11)
+        )
+        self.progress_label.pack(pady=5)
+        
+        self.progress_bar = ctk.CTkProgressBar(
+            self.progress_frame,
+            mode="indeterminate"
+        )
+        self.progress_bar.pack(fill="x", padx=10, pady=5)
+        
+        # Ocultar progress frame inicialmente
+        self.progress_frame.pack_forget()
     
     def _cargar_lista_fotos(self) -> None:
         """Carga la lista de fotos guardadas"""
@@ -130,8 +152,6 @@ class MainWindow:
     
     def _cargar_nueva_foto(self) -> None:
         """Abre diálogo para cargar una nueva foto"""
-        from tkinter import filedialog
-        
         archivo = filedialog.askopenfilename(
             title="Seleccionar foto JPG",
             filetypes=[("JPEG files", "*.jpg *.jpeg"), ("All files", "*.*")]
@@ -140,15 +160,54 @@ class MainWindow:
         if not archivo:
             return
         
+        # Deshabilitar botón y mostrar progreso
+        self.nuevo_btn.configure(state="disabled")
+        self.progress_frame.pack(fill="x", pady=5, after=self.lista_fotos_frame)
+        self.progress_bar.start()
+        
+        # Procesar en thread separado
+        thread = threading.Thread(
+            target=self._procesar_foto_background,
+            args=(Path(archivo),),
+            daemon=True
+        )
+        thread.start()
+    
+    def _procesar_foto_background(self, archivo: Path) -> None:
+        """Procesa la foto en background sin congelar UI"""
         try:
-            # Procesar la foto
-            imagen = remover_fondo(Path(archivo))
+            # Procesar foto (operación lenta)
+            imagen = remover_fondo(archivo)
             
-            # Abrir ventana de edición
-            EditWindow(self.root, imagen, self._cargar_lista_fotos)
+            # Volver a thread principal para abrir ventana
+            self.root.after(
+                0,
+                lambda: self._abrir_ventana_edicion(imagen)
+            )
         
         except Exception as e:
-            self._mostrar_error(f"Error procesando foto: {str(e)}")
+            # Mostrar error en thread principal
+            self.root.after(
+                0,
+                lambda: self._mostrar_error(f"Error procesando foto: {str(e)}")
+            )
+        
+        finally:
+            # Ocultar progreso y habilitar botón en thread principal
+            self.root.after(0, self._ocultar_progreso)
+    
+    def _abrir_ventana_edicion(self, imagen: Image.Image) -> None:
+        """Abre la ventana de edición con la imagen procesada"""
+        try:
+            EditWindow(self.root, imagen, self._cargar_lista_fotos)
+        except Exception as e:
+            self._mostrar_error(f"Error abriendo editor: {str(e)}")
+    
+    def _ocultar_progreso(self) -> None:
+        """Oculta la barra de progreso y habilita botón"""
+        self.progress_bar.stop()
+        self.progress_frame.pack_forget()
+        self.nuevo_btn.configure(state="normal")
     
     def _abrir_edicion(self, ruta: Path) -> None:
         """Abre una foto existente para editar"""
@@ -168,7 +227,6 @@ class MainWindow:
     
     def _mostrar_error(self, mensaje: str) -> None:
         """Muestra un diálogo de error"""
-        from tkinter import messagebox
         messagebox.showerror("Error", mensaje)
     
     def run(self) -> None:
